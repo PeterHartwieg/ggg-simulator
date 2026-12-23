@@ -523,15 +523,18 @@
 
   /* ---------- menu and ending (the only overlays, and only when asked for or at the very end) ---------- */
 
+  /* What lies behind a modal cannot be clicked, focused or reached with Tab until it closes. */
+  function shutBehind(on) { $('app').inert = on; $('title').inert = on; }
   function openModal(o) {
     modal = o;
+    shutBehind(true);
     $('modal-root').innerHTML = '<div class="card modal ' + (o.cls || '') + '">' + (o.top || '') + head(o.title, o.sub) + '<div class="c-body">' + o.body + '</div><div class="c-foot">' +
       o.buttons.map(function (b) { return '<button class="btn ' + (b.cls || '') + '" data-m="' + b.act + '">' + h(b.label) + '</button>'; }).join('') + '</div>' + (o.after || '') + '</div>';
     $('modal-root').className = 'open';
     blurChat();
     syncCard();
   }
-  function closeModal() { $('modal-root').className = ''; $('modal-root').innerHTML = ''; modal = null; $('tip').style.display = 'none'; syncCard(); }
+  function closeModal() { $('modal-root').className = ''; $('modal-root').innerHTML = ''; modal = null; shutBehind(false); $('tip').style.display = 'none'; syncCard(); }
   /* Leaving a modal goes back to wherever it was opened from: another modal, or the game. */
   function leaveModal() { var back = modal.back; closeModal(); if (back) back(); else render(); }
   /* The composer of the menu theme. He has no site of his own that we could find, so this is his credits page. */
@@ -900,9 +903,10 @@
       '<br>Game artwork © Grinding Gear Games. <a href="art/credits.html" target="_blank" rel="noopener">Artwork credits</a>' +
       '<br>Music: Main Menu — Adgio Hutchings (2013). <a href="audio/credits.html" target="_blank" rel="noopener">Music credits</a></p></div>';
     A.embers($('title').firstChild, 70);
-    $('t-new').onclick = function () { Snd.play('click'); UI.newGame(); };
-    if (past) $('t-past').onclick = function () { Snd.play('click'); showChronicle(saved); };
-    if (hasSave) $('t-continue').onclick = function () { Snd.play('click'); UI.resume(); };
+    /* These also check for a modal themselves: New game erases the save, and older browsers do not know inert. */
+    $('t-new').onclick = function () { if (modal) return; Snd.play('click'); UI.newGame(); };
+    if (past) $('t-past').onclick = function () { if (modal) return; Snd.play('click'); showChronicle(saved, function () { $('t-past').focus(); }); };
+    if (hasSave) $('t-continue').onclick = function () { if (modal) return; Snd.play('click'); UI.resume(); };
   };
   UI.boot = function () {
     E.init();
