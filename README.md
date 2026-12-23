@@ -21,9 +21,18 @@ Then open `http://127.0.0.1:8642`.
 - `js/engine.js` holds the rules. It has no browser code, so it also runs under Node.
 - `js/ui.js` draws the screen and handles input.
 - `js/data/` holds the releases, events, subreddit posts, secrets and tuning numbers.
+- `js/chronicle.js` retells a game from its save, next to what really happened. It has no browser code either.
 - `tools/sim.js` plays whole games and prints how each release went: `node tools/sim.js par`
 - `tools/import-art.py` rebuilds the bundled pictures from `art/sources.json`. It needs Pillow.
 - `worker/stats.js` records anonymous play statistics. `node tools/stats.js` prints them.
+
+## Test
+
+```bash
+node --test
+```
+
+This needs Node 22.7 or newer and nothing else. The tests in `test/` play whole games in every style of `tools/sim.js`, check the data tables against each other and the pictures on disk, and cover the chronicle and the statistics Worker.
 
 ## Deploy
 

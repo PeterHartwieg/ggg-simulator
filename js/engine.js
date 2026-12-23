@@ -332,14 +332,27 @@
     S.pending = { type: 'intro', id: c.id };
   }
 
+  /* The answer the real studio gave, or null where the player decides freely. Takes a release or an event. */
+  E.canonOf = function (x) {
+    if (x.dilemma) return x.dilemma.free ? null : (x.dilemma.canon || 0);
+    return x.date && !x.free && x.choices && x.choices.length > 1 ? (x.canon || 0) : null;
+  };
+  /* What the chronicle needs to retell a decision later. pick is what happened. tried is what the player
+     asked for: another choice if history overruled them, null if they never answered. */
+  function note(S, id, pick, tried, text) {
+    var rec = { w: S.week, id: id, pick: pick, tried: tried === undefined ? pick : tried };
+    if (text) rec.text = text;
+    S.log.push(rec);
+  }
+
   /* Player answers the cycle's opening dilemma (or just clicks through). */
-  E.resolveIntro = function (S, idx) {
+  E.resolveIntro = function (S, idx, tried) {
     var c = E.cycle(S), out = null;
     if (c.dilemma && idx != null) {
       var ch = c.dilemma.choices[idx];
       out = { text: ch.result || '', reality: ch.reality || c.dilemma.reality || '', chips: E.apply(S, ch.fx), label: ch.label };
       S.tot.choices++;
-      S.log.push({ w: S.week, id: c.id, pick: idx });
+      note(S, c.id, idx, tried);
     }
     S.pending = null;
     return out;
@@ -620,14 +633,17 @@
   E.choices = function (S, ev) {
     return (ev.choices || [{ label: 'Carry on' }]).filter(function (ch) { return !ch.cond || ch.cond(S); });
   };
-  E.choose = function (S, idx) {
+  /* idx and tried count within E.choices(). The log keeps positions in the event's full list,
+     because which choices were open that week cannot be worked out again later. */
+  E.choose = function (S, idx, tried) {
     var ev = E.pendingEvent(S);
     if (!ev) return null;
-    var ch = E.choices(S, ev)[idx] || {};
+    var open = E.choices(S, ev), ch = open[idx] || {}, all = ev.choices || [];
+    function place(i) { return i == null ? i : Math.max(0, all.indexOf(open[i])); }
     var chips = E.apply(S, ch.fx);
     var text = typeof ch.result === 'function' ? ch.result(S) : (ch.result || '');
     S.tot.choices++;
-    S.log.push({ w: S.week, id: ev.id, pick: idx });
+    note(S, ev.id, place(idx), place(tried), typeof ch.result === 'function' ? text : null);
     S.pending = null;
     return { text: text, reality: ch.reality || ev.reality || '', chips: chips, label: ch.label };
   };
@@ -767,6 +783,14 @@
     return q >= 1.2 ? 'legend' : q >= 1.02 ? 'great' : q >= 0.86 ? 'good' : q >= 0.7 ? 'mixed' : q >= 0.5 ? 'bad' : 'disaster';
   }
   E.TIER_NAME = { legend: 'Best league ever', great: 'Banger', good: 'Solid', mixed: 'Mixed', bad: 'Flop', disaster: 'Dumpster fire' };
+
+  /* The words on a release's card. Only a public launch gets the critics' scale. */
+  E.verdict = function (r) {
+    if (r.online) return E.TIER_NAME[r.tier];
+    if (r.kind === 'con') return r.quality >= 0.9 ? 'Standing ovation' : 'Polite applause';
+    if (r.kind === 'sim') return 'It runs';
+    return r.quality >= 0.9 ? 'It works' : 'It mostly works';
+  };
 
   function launch(S) {
     var c = E.cycle(S), cy = S.cyc, T = D.tune, y = U.yearOf(S.week), q = {};
