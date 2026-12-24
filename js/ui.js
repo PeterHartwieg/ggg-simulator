@@ -415,14 +415,14 @@
     if (!o) return;
     pend = null;
     clearCard();
-    var late = di == null, real = late ? (o.canon != null ? o.canon : 0) : o.order[di], flip = null, wrong = null;
+    var late = di == null, real = late ? (o.canon != null ? o.canon : 0) : o.order[di], tried = late ? null : real, flip = null, wrong = null;
     if (o.canon != null && real !== o.canon) {
       wrong = o.choices[real];
       flip = flipLine();
       if (wrong.fx && wrong.fx.egg) E.egg(S, wrong.fx.egg);
       real = o.canon;
     }
-    var out = o.kind === 'intro' ? E.resolveIntro(S, real) : E.choose(S, real);
+    var out = o.kind === 'intro' ? E.resolveIntro(S, real, tried) : E.choose(S, real, tried);
     Snd.play(flip ? 'no' : 'click');
     showOutcome({ title: o.title, cls: o.canon == null ? 'free' : '', pic: o.pic, out: out, flip: flip, wrong: wrong, late: late ? U.pick(D.text.late) : null });
     UI.save();
@@ -462,10 +462,9 @@
       body += '<div class="peak"><b id="l-peak">' + U.num(Math.round(r.peak / 2)) + '</b>' + (r.est ? '' : '<small>real ' + U.num(r.realPeak) + '</small>') + '</div>' +
         (r.est ? '' : '<div class="vs"><i id="l-bar" style="width:0%"></i><em style="left:' + (r.realPeak / max * 100) + '%"></em></div>');
     }
-    var verdict = r.online ? E.TIER_NAME[r.tier] : r.kind === 'con' ? (r.quality >= 0.9 ? 'Standing ovation' : 'Polite applause') : r.kind === 'sim' ? 'It runs' : (r.quality >= 0.9 ? 'It works' : 'It mostly works');
     var score = stars(r.quality);
     body += '<div class="stars' + (r.tier === 'legend' ? ' legend' : '') + '" role="img" aria-label="' + score + ' / 5"><i style="width:' + (score / 5 * 100) + '%"></i></div>' +
-      '<div class="verdict t-' + r.tier + '">' + verdict + '</div>';
+      '<div class="verdict t-' + r.tier + '">' + E.verdict(r) + '</div>';
     if (r.crash) chips.push({ text: 'Servers crashed', good: false }); else if (r.queue) chips.push({ text: 'Queue position ' + U.num(Math.round(r.peak * 0.37)), good: null });
     if (r.bugs) chips.push({ text: r.bugs + (r.bugs === 1 ? ' bug' : ' bugs'), good: false });
     if (r.online && S.flags.announced) chips.push({ text: 'Reddit ' + (r.moodDelta >= 0 ? '+' : '') + r.moodDelta, good: r.moodDelta >= 0 });
@@ -505,7 +504,7 @@
     } else if (p.type === 'intro') {
       c = E.cycle(S);
       if (c.dilemma) {
-        showDecision({ kind: 'intro', title: c.name, text: c.dilemma.text, choices: c.dilemma.choices, canon: c.dilemma.free ? null : (c.dilemma.canon || 0), pic: photoOf(c.id) ? c.id : null });
+        showDecision({ kind: 'intro', title: c.name, text: c.dilemma.text, choices: c.dilemma.choices, canon: E.canonOf(c), pic: photoOf(c.id) ? c.id : null });
       } else { E.resolveIntro(S, null); UI.save(); }
       render();
     } else if (p.type === 'event') {
@@ -517,22 +516,27 @@
         showOutcome({ kicker: kicker, title: ev.title, pic: ev.id, intro: text, out: out });
         UI.save(); render();
       } else {
-        showDecision({ kind: 'event', kicker: kicker, title: ev.title, text: text, choices: choices, pic: ev.id, canon: ev.date && !ev.free ? (ev.canon || 0) : null });
+        showDecision({ kind: 'event', kicker: kicker, title: ev.title, text: text, choices: choices, pic: ev.id, canon: E.canonOf(ev) });
       }
     } else if (p.type === 'ending') showEnding();
   }
 
   /* ---------- menu and ending (the only overlays, and only when asked for or at the very end) ---------- */
 
+  /* What lies behind a modal cannot be clicked, focused or reached with Tab until it closes. */
+  function shutBehind(on) { $('app').inert = on; $('title').inert = on; }
   function openModal(o) {
     modal = o;
+    shutBehind(true);
     $('modal-root').innerHTML = '<div class="card modal ' + (o.cls || '') + '">' + (o.top || '') + head(o.title, o.sub) + '<div class="c-body">' + o.body + '</div><div class="c-foot">' +
       o.buttons.map(function (b) { return '<button class="btn ' + (b.cls || '') + '" data-m="' + b.act + '">' + h(b.label) + '</button>'; }).join('') + '</div>' + (o.after || '') + '</div>';
     $('modal-root').className = 'open';
     blurChat();
     syncCard();
   }
-  function closeModal() { $('modal-root').className = ''; $('modal-root').innerHTML = ''; modal = null; syncCard(); }
+  function closeModal() { $('modal-root').className = ''; $('modal-root').innerHTML = ''; modal = null; shutBehind(false); $('tip').style.display = 'none'; syncCard(); }
+  /* Leaving a modal goes back to wherever it was opened from: another modal, or the game. */
+  function leaveModal() { var back = modal.back; closeModal(); if (back) back(); else render(); }
   /* The composer of the menu theme. He has no site of his own that we could find, so this is his credits page. */
   var MUSIC_BY = 'https://www.imdb.com/name/nm1804098/';
   /* ---------- sharing, and the author's pages ---------- */
@@ -589,14 +593,54 @@
         '<div class="sec"><span>Secrets</span><b>' + got.length + ' / ' + total + '</b><i><u style="width:' + (got.length / total * 100) + '%"></u></i></div>' +
         (got.length ? '<div class="eggs">' + got.map(function (id) { return '<div><b>' + h(D.eggs[id].name) + '</b>' + h(D.eggs[id].what) + '</div>'; }).join('') + '</div>' : ''),
       after: socialRow() + '<p class="legal">Unofficial fan parody. Not affiliated with or endorsed by Grinding Gear Games.<br>Game artwork © Grinding Gear Games. <a href="art/credits.html" target="_blank" rel="noopener">Artwork credits</a></p>',
-      buttons: [{ label: 'Back to work', act: 'go', cls: 'gold' }, { label: 'Start over', act: 'new' }],
+      buttons: [{ label: 'Back to work', act: 'go', cls: 'gold' }, { label: 'The chronicle', act: 'past' }, { label: 'Start over', act: 'new' }],
       /* Starting over erases the save, so it asks once more on the same button. */
       onAct: function (act, el) {
         if (act === 'new' && el.className.indexOf('sure') < 0) { el.className += ' sure'; el.textContent = 'Erase this game?'; return; }
         closeModal();
-        if (act === 'new') { store(SAVE, null); UI.title(); } else render();
+        if (act === 'past') showChronicle(S, showMenu);
+        else if (act === 'new') { store(SAVE, null); UI.title(); } else render();
       }
     });
+  }
+  /* Everything that has happened so far, with what really happened. The game waits while it is open.
+     back() runs when it closes, if it was opened from another modal. */
+  function showChronicle(game, back) {
+    var view = { filter: 'all', newest: !game.over };
+    function fill(top) {
+      var box = $('modal-root').querySelector('.c-body');
+      box.innerHTML = GGG.chronicle.html(game, view);
+      if (top) box.scrollTop = 0;
+      return box;
+    }
+    openModal({
+      title: 'The chronicle', sub: U.fmtDate(0) + ' to ' + U.fmtDate(game.week), dismiss: true, cls: 'chronicle', back: back, body: '',
+      buttons: [{ label: 'Close', act: 'close', cls: 'gold' }],
+      onAct: function (act, el) {
+        var id = el.getAttribute('data-id'), box;
+        $('tip').style.display = 'none';
+        if (act === 'close') { leaveModal(); return; }
+        if (act === 'filter' || act === 'order') {
+          if (act === 'filter') view.filter = id; else view.newest = !view.newest;
+          var was = $('modal-root').querySelector('.c-body').scrollTop, bar;
+          box = fill();
+          /* A reader far down the old list starts at the top of the new one, right under the buttons. */
+          bar = box.querySelector('.ch-filters');
+          box.scrollTop = Math.min(was, bar.nextElementSibling.offsetTop - box.offsetTop - bar.offsetHeight);
+          box.querySelector(act === 'filter' ? '[data-m="filter"][data-id="' + id + '"]' : '[data-m="order"]').focus();
+        } else if (act === 'go') {
+          if (view.filter !== 'release') view.filter = 'all';
+          var to = fill().querySelector('[data-rel="' + id + '"]');
+          to.className += ' found';
+          to.scrollIntoView({ block: 'start' });
+          to.focus({ preventScroll: true });
+        }
+      }
+    });
+    /* Focus on the text, so the arrow and page keys scroll it at once. */
+    var body = fill(true);
+    body.tabIndex = 0;
+    body.focus();
   }
   function endingTitle(e) {
     if (e.vsReality >= 1.15 && e.mood >= 55) return 'Better than the real thing';
@@ -606,9 +650,12 @@
     return 'Still sane, mostly';
   }
   function showEnding() {
-    var e = E.ending(S), depth = UI.depth();
     Stats.end(S);
     Snd.play('good');
+    endingCard();
+  }
+  function endingCard() {
+    var e = E.ending(S), depth = UI.depth();
     openModal({
       title: 'GGG Simulator', sub: endingTitle(e), cls: 'launch', top: banner('c_sim'),
       body: '<div class="grid">' +
@@ -619,13 +666,14 @@
         '<div><label>Weeks of crunch</label><b>' + e.crunchWeeks + '</b></div>' +
         '<div><label>Secrets</label><b>' + e.eggs + ' / ' + e.eggTotal + '</b></div></div>' +
         (depth > 1 ? '<p class="mirrored">Mirrored</p>' : ''),
-      buttons: [{ label: 'Share', act: 'share' }, { label: 'Stay a while', act: 'stay' }, { label: '▶ Play GGG Simulator', act: 'play', cls: 'gold' }],
+      buttons: [{ label: 'Share', act: 'share' }, { label: 'The chronicle', act: 'past' }, { label: 'Stay a while', act: 'stay' }, { label: '▶ Play GGG Simulator', act: 'play', cls: 'gold' }],
       onAct: function (act, el) {
         if (act === 'share') {
           share(endingTitle(e) + '. ' + e.beat + ' of ' + e.launches + ' launches beat the real Steam peak, ' + pc(e.vsReality) + ' of the real studio\'s players. Still Sane, Founder?', el);
           return;
         }
         closeModal();
+        if (act === 'past') { showChronicle(S, endingCard); return; }
         if (act === 'play') { store(DEPTH, String(depth + 1)); UI.newGame(true); }
         else { S.pending = null; UI.save(); render(); }
       }
@@ -726,20 +774,21 @@
     document.addEventListener('click', function (ev) {
       var m = ev.target.closest ? ev.target.closest('[data-m]') : null;
       if (m && modal) { Snd.play('click'); modal.onAct(m.getAttribute('data-m'), m); return; }
-      if (modal && modal.dismiss && ev.target === $('modal-root')) { closeModal(); render(); return; }
+      if (modal && modal.dismiss && ev.target === $('modal-root')) { leaveModal(); return; }
       var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
       if (el && S && !modal && ev.detail === 0) act(el); // keyboard
     });
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
-        if (modal && modal.dismiss) { ev.preventDefault(); closeModal(); render(); }
+        if (modal && modal.dismiss) { ev.preventDefault(); leaveModal(); }
         else if (ev.target.id === 'chat-in') ev.target.blur();
         return;
       }
       if (!S || modal || atTitle() || ev.target.tagName === 'INPUT') return;
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
       var SPEEDS = [1, 2, 4], k = ev.key.toLowerCase(), el = null, d = /^Digit[1-5]$/.test(ev.code) ? +ev.code.charAt(5) : 0;
-      if (ev.code === 'Space') { ev.preventDefault(); paused = !paused; render(); }
+      if (k === 'h') { ev.preventDefault(); showChronicle(S); }
+      else if (ev.code === 'Space') { ev.preventDefault(); paused = !paused; render(); }
       else if (k === '-' || k === '_') { speed = SPEEDS[Math.max(0, SPEEDS.indexOf(speed) - 1)]; paused = false; render(); }
       else if (k === '=' || k === '+') { speed = SPEEDS[Math.min(2, SPEEDS.indexOf(speed) + 1)]; paused = false; render(); }
       else if (d) el = document.querySelector('#hud [data-act="pip"][data-s="' + E.STREAMS[d - 1] + '"][data-n="' + (ev.shiftKey ? -1 : 1) + '"]');
@@ -840,20 +889,24 @@
   UI.title = function () {
     var saved = null, depth = UI.depth();
     try { saved = JSON.parse(load(SAVE)); } catch (e) { saved = null; }
-    var hasSave = saved && saved.v === 1 && !saved.over;
+    var hasSave = saved && saved.v === 1 && !saved.over, past = saved && saved.v === 1 && saved.over;
     leaveGame();
     document.body.className = 'at-title';
     $('title').className = '';
     $('title').innerHTML = '<canvas aria-hidden="true"></canvas><div class="title-box">' + mark('title-mark') +
       '<h1>Still Sane, <span>Founder?</span></h1><div class="rule"></div>' +
       '<div class="row">' + (hasSave ? '<button class="btn gold" id="t-continue">Continue, ' + U.fmtDate(saved.week) + '</button>' : '') +
-      '<button class="btn' + (hasSave ? '' : ' gold') + '" id="t-new">New game</button></div>' + socialRow() +
+      '<button class="btn' + (hasSave ? '' : ' gold') + '" id="t-new">New game</button>' +
+      /* A finished game cannot be continued, but its story stays readable until the next one starts. */
+      (past ? '<button class="btn" id="t-past">The chronicle</button>' : '') + '</div>' + socialRow() +
       '<p class="legal">Unofficial fan parody. Not affiliated with or endorsed by Grinding Gear Games.' + (depth > 1 ? ' Simulation depth ' + depth + '.' : '') +
       '<br>Game artwork © Grinding Gear Games. <a href="art/credits.html" target="_blank" rel="noopener">Artwork credits</a>' +
       '<br>Music: Main Menu — Adgio Hutchings (2013). <a href="audio/credits.html" target="_blank" rel="noopener">Music credits</a></p></div>';
     A.embers($('title').firstChild, 70);
-    $('t-new').onclick = function () { Snd.play('click'); UI.newGame(); };
-    if (hasSave) $('t-continue').onclick = function () { Snd.play('click'); UI.resume(); };
+    /* These also check for a modal themselves: New game erases the save, and older browsers do not know inert. */
+    $('t-new').onclick = function () { if (modal) return; Snd.play('click'); UI.newGame(); };
+    if (past) $('t-past').onclick = function () { if (modal) return; Snd.play('click'); showChronicle(saved, function () { $('t-past').focus(); }); };
+    if (hasSave) $('t-continue').onclick = function () { if (modal) return; Snd.play('click'); UI.resume(); };
   };
   UI.boot = function () {
     E.init();
